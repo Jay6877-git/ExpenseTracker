@@ -8,7 +8,7 @@
  * - delete: remove an expense by ID (with list-on-demand prompt)
  *
  * Notes:
- * - Stores data in-memory only (List + Map); exits will clear data.
+ * - Stores data in-memory (via ExpenseService); data is cleared on exit.
  * - IDs are auto-incremented integers (starting from 1).
  *
  * Future ideas:
@@ -21,69 +21,41 @@ package com.jaypatel.expensetracker.cli;
 
 import com.jaypatel.expensetracker.model.Expense;
 
+import com.jaypatel.expensetracker.service.ExpenseService;
+
 import java.util.*;
 
 /**
  * Entry point for the Expense Tracker CLI.
  *
- * <p>Loop:
+ * <p>Loop:</p>
  * <ol>
- *   <li>Print a prompt ("> ")</li>
+ *   <li>Print a prompt ({@code "> "})</li>
  *   <li>Read a command</li>
  *   <li>Dispatch to handler (help, add, list, edit, delete, exit)</li>
  * </ol>
  *
- * <p>Storage:
+ * <p>Responsibilities:</p>
  * <ul>
- *   <li><b>List&lt;Expense&gt;</b> preserves insertion order for the <em>list</em> command.</li>
- *   <li><b>Map&lt;Integer, Expense&gt;</b> enables O(1) lookup by ID for <em>edit</em>/<em>delete</em>.</li>
+ *   <li><b>CLI (this class):</b> user I/O (prompts, parsing, printing)</li>
+ *   <li><b>Service layer:</b> business logic and data management</li>
  * </ul>
  */
 public class App {
 
     // ---- Constants (messages & prompt) --------------------------------------
+
     /** CLI prompt displayed before each user input. */
     private static final String PROMPT = "> ";
 
     /** Message displayed when no expenses exist. */
     private static final String MSG_EMPTY = "Expense list is empty.";
 
-    /**
-     * Applies in-place edits to an existing Expense.
-     *
-     * <p>Behavior:
-     * <ul>
-     *   <li>Empty strings for description/category → keep current value.</li>
-     *   <li>Amount equal to current value → no change.</li>
-     * </ul>
-     *
-     * @param e           target expense (mutated in-place)
-     * @param description new description (empty = keep)
-     * @param amount      new amount (same as old = keep)
-     * @param category    new category (empty = keep)
-     * @return the same expense instance after mutation
-     */
-    private static Expense edit_Expense(Expense e,
-                                        String description,
-                                        double amount,
-                                        String category) {
-        if (!description.isEmpty()) {
-            e.setDescription(description);
-        }
-        if (amount != e.getAmount()){
-            e.setAmount(amount);
-        }
-        if (!category.isEmpty()){
-            e.setCategory(category);
-        }
-        return e;
-    }
 
     /**
-     * Prints all expenses, one per line.
-     * If the list is empty, prints an informative message.
+     * Prints all expenses, one per line. If the list is empty, prints an informative message.
      *
-     * @param expenses list of expenses to print
+     * @param expenses list (read-only view) of expenses to print
      */
     private static void print_Expense_List (List<Expense> expenses){
         if (expenses.isEmpty()){
@@ -97,16 +69,17 @@ public class App {
     }
 
     /**
-     * Starts the CLI loop and dispatches commands.
+     * Starts the CLI loop and dispatches commands to the service layer.
      *
      * @param args unused
      */
     public static void main(String[] args) {
 
-        // --- State (in-memory) -------------------------------------------------------
-        List<Expense> expenses = new ArrayList<>();         // preserves insertion order for 'list'
-        Map<Integer, Expense> expenseMap = new HashMap<>(); // O(1) lookup by ID for edit/delete
-        int id = 1;                                         // auto-incremented ID
+        // Service layer: owns data structures and ID assignment
+        ExpenseService service = new ExpenseService();
+
+        // Read-only "live view" of expenses; reflects updates made by service
+        List<Expense> expenses = service.listAll();
 
         String optionSelect;
         Scanner input = new Scanner(System.in);
@@ -127,7 +100,7 @@ public class App {
                             "   help    Show this 'help' message \n" +
                             "   exit    Quit the application\n" +
                             "   add     Add a new expense\n" +
-                            "   list    List all expenses." +
+                            "   list    List all expenses.\n" +
                             "   edit     Edit an existing expense\n" +
                             "   delete   Delete an expense by ID");
                 }
@@ -167,11 +140,8 @@ public class App {
                     System.out.print("Enter the category -> ");
                     category = input.nextLine().trim();
 
-                    // 4) Create + store
-                    Expense e = new Expense(id, description, amount, category);
-                    expenses.add(e);        // maintain display order
-                    expenseMap.put(id,e);   // enable O(1) lookup by ID
-                    id++;                   // advance ID counter
+                    // 4) Create + store via service layer
+                    Expense e = service.add(description, amount, category);
 
                     // 5) Confirm to user
                     System.out.println("Expense added: " + e.toString());
@@ -217,26 +187,27 @@ public class App {
                         }
                     }
 
-                    // Lookup by ID using the map (fast).
-                    Expense target = expenseMap.get(parsedEditId);
+                    // Lookup by ID via service
+                    Optional<Expense> target = service.findById(parsedEditId);
 
-                    if(target == null){
+                    if(target.isEmpty()){
                         System.out.println("No expense with id " + parsedEditId);
                     } else {
-                        // Show current values and allow Enter-to-keep for each field.
-                        System.out.println("Editing: " + target.toString());
+                        // Unwrap once and reuse
+                        Expense current = target.get();
+                        System.out.println("Editing: " + current.toString());
 
-                        // Description
-                        System.out.print("New description (Enter to keep '" + target.getDescription() + "') -> ");
+                        // Description (Enter keeps existing)
+                        System.out.print("New description (Enter to keep '" + current.getDescription() + "') -> ");
                         editDescription = input.nextLine().trim();
 
                         // Amount (retry on bad number; Enter keeps old)
                         while (true) {
-                            System.out.print("New amount (Enter to keep '" + target.getAmount() + "') -> ");
+                            System.out.print("New amount (Enter to keep '" + current.getAmount() + "') -> ");
 
                             String amtStr = input.nextLine().trim();
                             if (amtStr.isEmpty()) {
-                                editAmount = target.getAmount();
+                                editAmount = current.getAmount();
                                 break;
                             }
                             try {
@@ -249,18 +220,18 @@ public class App {
                             }
                             catch (NumberFormatException e) {
                                 System.out.println("Invalid number. Try again.");
-                                System.out.println(PROMPT);
+                                System.out.print(PROMPT);
                             }
                         }
 
-                        // Category
-                        System.out.print("New category (Enter to keep '" + target.getCategory() + "') -> ");
+                        // Category (Enter keeps existing)
+                        System.out.print("New category (Enter to keep '" + current.getCategory() + "') -> ");
                         editCategory = input.nextLine().trim();
 
-                        // Apply in-place mutation (keeps list + map in sync because it's the same object)
-                        edit_Expense(target, editDescription, editAmount, editCategory);
+                        // Apply edits (service mutates the existing object in place)
+                        service.edit(parsedEditId, editDescription, editAmount, editCategory);
 
-                        System.out.println("Updated: " + target);
+                        System.out.println("Updated: " + current.toString());
                     }
                 }
                 case "delete" -> {
@@ -287,18 +258,18 @@ public class App {
                             break; // valid number, break out of loop
                         } catch (NumberFormatException e){
                             System.out.println("Invalid input. Please enter a valid number.");
-                            System.out.println(PROMPT);
+                            System.out.print(PROMPT);
                         }
                     }
 
+                    // Look up (for confirmation print) and then remove via service
+                    Optional<Expense> target = service.findById(deleteId);
+
                     // Lookup and remove from both map (by key) and list (by object reference).
-                    Expense target = expenseMap.get(deleteId);
-                    if (target == null){
-                        System.out.println("No expense with id " + deleteId);
+                    if (service.deleteById(deleteId)){
+                        System.out.println("Deleted : " + target.get().toString());
                     } else {
-                        expenseMap.remove(deleteId);    // remove from map by ID
-                        expenses.remove(target);        // remove the same object from list
-                        System.out.println("Deleted : " + target.toString());
+                        System.out.println("No expense with id " + deleteId);
                     }
                 }
                 default -> {
