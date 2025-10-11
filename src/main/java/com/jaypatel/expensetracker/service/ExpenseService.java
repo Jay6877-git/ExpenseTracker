@@ -1,7 +1,9 @@
 package com.jaypatel.expensetracker.service;
 
+import java.nio.file.Path;
 import java.util.*;
 import com.jaypatel.expensetracker.model.Expense;
+import com.jaypatel.expensetracker.storage.ExpenseStorage;
 
 /**
  * Service class responsible for managing all expense operations.
@@ -115,6 +117,22 @@ public class ExpenseService {
         }
 
         return Optional.of(expense);
+    }
+
+    /**
+     * Saves all expenses to a CSV file using {@link ExpenseStorage}.
+     *
+     * @param filePath destination file path
+     * @return absolute path if successful, null if save failed
+     */
+    public Path saveToCSV (Path filePath) {
+        ExpenseStorage storage = new ExpenseStorage();
+
+        if (expenses.isEmpty()){
+            System.out.println("");
+        }
+
+        return (storage.writeCSVFile(filePath, expenses)) ? filePath.toAbsolutePath() : null;
     }
 
     /**

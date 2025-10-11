@@ -22,7 +22,9 @@ package com.jaypatel.expensetracker.cli;
 import com.jaypatel.expensetracker.model.Expense;
 
 import com.jaypatel.expensetracker.service.ExpenseService;
+import com.jaypatel.expensetracker.utility.FilePathValidator;
 
+import java.nio.file.Path;
 import java.util.*;
 
 /**
@@ -57,7 +59,7 @@ public class App {
      *
      * @param expenses list (read-only view) of expenses to print
      */
-    private static void print_Expense_List (List<Expense> expenses){
+    private static void printExpenseList(List<Expense> expenses){
         if (expenses.isEmpty()){
             System.out.println("Expense list is empty.");
         }
@@ -101,8 +103,9 @@ public class App {
                             "   exit    Quit the application\n" +
                             "   add     Add a new expense\n" +
                             "   list    List all expenses.\n" +
-                            "   edit     Edit an existing expense\n" +
-                            "   delete   Delete an expense by ID");
+                            "   edit    Edit an existing expense\n" +
+                            "   delete  Delete an expense by ID\n" +
+                            "   save    Save expenses to a CSV file");
                 }
                 case "exit" -> {
                     // Graceful shutdown message; loop condition will exit after this iteration.
@@ -147,13 +150,8 @@ public class App {
                     System.out.println("Expense added: " + e.toString());
                 }
                 case "list" -> {
-                    // --- LIST ---------------------------------------------------------
-                    if (expenses.isEmpty()){
-                        System.out.println(MSG_EMPTY);
-                    }
-                    else {
-                        print_Expense_List(expenses);
-                    }
+                    // --- LIST --------------------------------------------------------
+                    printExpenseList(expenses);
                 }
                 case "edit" -> {
                     // --- EDIT ---------------------------------------------------------
@@ -173,7 +171,7 @@ public class App {
                             if (expenses.isEmpty()){
                                 System.out.println(MSG_EMPTY);
                             } else {
-                                print_Expense_List(expenses);
+                                printExpenseList(expenses);
                                 System.out.print("Enter ID of expense to edit -> ");
                             }
                             continue;
@@ -248,7 +246,7 @@ public class App {
                             if (expenses.isEmpty()){
                                 System.out.println(MSG_EMPTY);
                             } else {
-                                print_Expense_List(expenses);
+                                printExpenseList(expenses);
                                 System.out.print("Enter ID of expense to delete -> ");
                             }
                             continue;
@@ -272,6 +270,35 @@ public class App {
                         System.out.println("No expense with id " + deleteId);
                     }
                 }
+
+                case "save" -> {
+                    FilePathValidator validator = new FilePathValidator();
+
+                    System.out.print("Enter name of the file (Enter to keep expenses.csv) -> ");
+
+                    String strFilePath = input.nextLine();
+
+                    while (true) {
+                        strFilePath = validator.validatePath(strFilePath);
+
+                        if (strFilePath.endsWith(".csv")){
+                            break;
+                        }
+                        System.out.print(strFilePath);
+                        strFilePath = input.nextLine();
+                    }
+
+                    Path filePath = Path.of(strFilePath);
+
+                    filePath = service.saveToCSV(filePath);
+
+                    if (filePath == null){
+                        System.out.println("Failed to save file");
+                    } else {
+                        System.out.println(filePath.toAbsolutePath().toString());
+                    }
+                }
+
                 default -> {
                     // Unknown command safeguard.
                     System.out.println("Unknown command. Type 'help' to see options.");
